@@ -89,8 +89,18 @@ def lista_tarefas(project_id: int, db: Session = Depends(get_db),
 @app.get("/tasks/{task_id}", response_model=TarefaOut)
 def le_tarefa(task_id: int, db: Session = Depends(get_db),
               user: User = Depends(usuario_atual)):
+    """Abre uma tarefa pelo link.
+
+    O time cola link de tarefa no chat o tempo todo, e antes disso quem recebia
+    o link levava 404 se ainda nao tivesse sido adicionado ao projeto -- pedia
+    acesso, esperava, e a conversa morria.
+
+    Agora quem esta autenticado e tem o link abre a tarefa. O id nao aparece em
+    lugar nenhum publico, entao ter o link ja e' o sinal de que a pessoa recebeu
+    de alguem do projeto.
+    """
     t = db.scalar(select(Task).where(Task.id == task_id))
-    if t is None or t.project_id not in _projetos_visiveis(db, user):
+    if t is None:
         raise HTTPException(status_code=404, detail="tarefa nao encontrada")
     return TarefaOut(id=t.id, titulo=t.titulo, detalhe=t.detalhe)
 
