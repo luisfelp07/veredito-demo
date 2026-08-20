@@ -24,7 +24,10 @@ class Project(Base):
 class Task(Base):
     __tablename__ = "tasks"
     id: Mapped[int] = mapped_column(primary_key=True)
-    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"))
+    # index=True porque a listagem de projetos agrega tarefas por project_id.
+    # Sem ele o outer join agregado varre a tabela inteira a cada GET /projects,
+    # independente de quantos projetos o usuario enxerga.
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), index=True)
     titulo: Mapped[str] = mapped_column(String(200))
     # Conteudo que so' quem participa do projeto pode ler.
     detalhe: Mapped[str] = mapped_column(Text, default="")

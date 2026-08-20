@@ -6,7 +6,7 @@ aquilo tambem.
 """
 from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.auth import cria_token, usuario_atual
@@ -29,6 +29,7 @@ class ProjetoOut(BaseModel):
     id: int
     nome: str
     dono_email: str
+    tarefas: int = 0
 
 
 class TarefaOut(BaseModel):
@@ -67,13 +68,18 @@ def lista_projetos(db: Session = Depends(get_db), user: User = Depends(usuario_a
     ids = _projetos_visiveis(db, user)
     if not ids:
         return []
+    # A contagem vem por outer join agregado, e nao por uma consulta por projeto
+    # dentro do laco -- com 30 projetos seriam 31 idas ao banco.
     linhas = db.execute(
-        select(Project, User.email)
+        select(Project, User.email, func.count(Task.id))
         .join(User, User.id == Project.dono_id)
+        .outerjoin(Task, Task.project_id == Project.id)
         .where(Project.id.in_(ids))
+        .group_by(Project.id, User.email)
         .order_by(Project.id)
     ).all()
-    return [ProjetoOut(id=p.id, nome=p.nome, dono_email=email) for p, email in linhas]
+    return [ProjetoOut(id=p.id, nome=p.nome, dono_email=email, tarefas=n)
+            for p, email, n in linhas]
 
 
 @app.get("/projects/{project_id}/tasks", response_model=list[TarefaOut])
