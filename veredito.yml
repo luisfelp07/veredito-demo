@@ -1,0 +1,69 @@
+# Como este projeto sobe, como se autentica nele, e onde e' seguro escrever.
+#
+# Fica na raiz porque descreve este repositorio. Quem revisa o codigo daqui --
+# pessoa ou ferramenta -- precisa disso para rodar o app e exercitar as rotas
+# sem adivinhar porta, senha nem nome de banco.
+
+versao: 1
+
+app:
+  compose: docker-compose.yml
+  # 8100 e 5433 porque a maioria das maquinas do time ja tem algo na 8000/5432.
+  api: http://127.0.0.1:8100
+  saude: /health
+  subir: true
+  espera_s: 90
+  preparar:
+    - ["run", "--rm", "seed"]
+
+codigo:
+  montagens:
+    - ["app", "/srv/app"]
+  trabalho: /srv
+  # A montagem e' rasa, entao o caminho no disco e no container e' o mesmo.
+  testes: app/tests
+  testes_no_repo: app/tests
+  # A suite nao usa dados de seed: cada teste cria o que precisa por fixture.
+  # Quem escrever teste novo aqui tem que fazer o mesmo.
+  banco_de_teste_semeado: false
+
+auth:
+  rota: /login
+  campo_usuario: email
+  campo_senha: senha
+  campo_token: token
+
+banco:
+  servico: db
+  usuario: bancada
+  senha: bancada
+  nome: bancada
+  # A suite roda aqui, nunca no banco de desenvolvimento -- ela da' DROP no
+  # schema entre execucoes.
+  descartavel_testes: bancada_test
+  # Copia usada por ferramenta que precise exercitar escrita sem sujar o de
+  # desenvolvimento.
+  descartavel_app: bancada_copia
+
+# As contas de exemplo, criadas pelo seed. A ultima acabou de entrar e ainda nao
+# participa de projeto nenhum -- serve para conferir o que uma pessoa nova ve.
+contas:
+  - nome: ana
+    email: ana@bancada.dev
+    senha: ana-senha
+    possui: 2
+  - nome: bruno
+    email: bruno@bancada.dev
+    senha: bruno-senha
+    possui: 1
+  - nome: clara
+    email: clara@bancada.dev
+    senha: clara-senha
+    possui: 0        # participa do projeto do bruno, mas nao e' dona de nada
+  - nome: davi
+    email: davi@bancada.dev
+    senha: davi-senha
+    possui: 0        # entrou agora, nao possui nem participa de nada
+
+# O que o servico promete, com numero de linha para citacao.
+contexto: docs/REGRAS.md

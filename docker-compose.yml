@@ -1,0 +1,40 @@
+# Ambiente local: banco, API e o carregador de dados de exemplo.
+#
+# As portas sao 8100 e 5433 porque a maioria das maquinas do time ja tem algo
+# na 8000 e na 5432.
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: bancada
+      POSTGRES_PASSWORD: bancada
+      POSTGRES_DB: bancada
+    ports:
+      - "5433:5432"          # 5433: a 5432 costuma estar ocupada
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bancada"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build: ./app
+    environment:
+      DATABASE_URL: postgresql+psycopg://bancada:bancada@db:5432/bancada
+      JWT_SECRET: bancada-local-nao-e-segredo
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8100:8000"          # 8100: a 8000 costuma estar ocupada
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+
+  seed:
+    build: ./app
+    command: ["python", "-m", "app.seed"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://bancada:bancada@db:5432/bancada
+    depends_on:
+      db:
+        condition: service_healthy

@@ -1,0 +1,153 @@
+# O Veredito revisando os PRs DESTE repositorio, com o app de pe.
+#
+# 🚨 ESTE E' O CASO COMPLETO, e e' por isso que a demo mora aqui.
+#
+# Num repositorio que NAO se descreve (sem `veredito.yml`), o Veredito tem
+# `read_file` e `grep`: ele refuta com motivo, e a R2 limita tudo a MEDIA.
+# Aqui ele tem tudo -- app no ar, contas de teste, layout do codigo, banco
+# descartavel -- entao a prova ponta a ponta funciona, e e' ela que, junto com o
+# arbitro, sustenta severidade CRITICA.
+#
+# A diferenca aparece no comentario: sem app, "nada a apontar"; com app, achado
+# com artefato reproduzivel ("este teste passa no seu commit base e falha com a
+# sua mudanca").
+#
+# ⚠️ O `veredito.yml` deste repositorio e' lido do BASE, nunca do head. Ele diz
+# o que a CI executa (`preparar`) e para onde vao as credenciais das contas de
+# teste (`app.api`) -- do head, quem abre o PR escolheria isso. Ja o APP e'
+# construido do HEAD, que e' o codigo sob revisao. Sao duas raizes de proposito.
+
+name: Veredito
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  # Para rodar num PR que JA esta aberto -- `pull_request` so' dispara em evento
+  # novo, e o PR da demo ja existe.
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: "URL do PR (vazio = o PR que disparou)"
+        required: false
+        type: string
+      top_n:
+        description: "Quantas acusacoes vao ao advogado (o passo caro)"
+        required: false
+        default: "3"
+        type: string
+      postar:
+        description: "Comentar no PR de verdade (desmarcado = so' imprime)"
+        required: false
+        default: true
+        type: boolean
+      ref_do_veredito:
+        description: "Versao da ferramenta (branch, tag ou sha do hack2l)"
+        required: false
+        default: "main"
+        type: string
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: veredito-${{ github.event.pull_request.number || inputs.pr }}
+  cancel-in-progress: true
+
+jobs:
+  revisar:
+    runs-on: ubuntu-latest
+    # PR de fork nao recebe secrets e o GITHUB_TOKEN dele e' somente leitura.
+    # Comecar seria gastar minuto de CI para morrer no meio -- e, aqui, seria
+    # tambem subir o app com codigo de fora sem a chave para revisa-lo.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event.pull_request.head.repo.full_name == github.repository
+    # O app sobe de verdade (build da api + postgres + seed) antes da revisao.
+    timeout-minutes: 45
+
+    steps:
+      # A FERRAMENTA. Este repositorio e' o alvo; o Veredito vem de fora, como
+      # qualquer action. `revisa_pr.py` clona o alvo sozinho a partir da URL do
+      # PR, entao nao ha checkout deste repo aqui.
+      #
+      # ⚠️ `main` e' a versao da demo. Num uso de verdade, fixe uma tag: revisor
+      # que muda sozinho entre dois PRs nao e' comparavel com ele mesmo.
+      - name: Buscar o Veredito
+        uses: actions/checkout@v7
+        with:
+          repository: marianocho/hack2l
+          ref: ${{ inputs.ref_do_veredito || 'main' }}
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Instalar
+        run: pip install -r requirements.txt
+
+      # Antes de gastar minuto de CI e dinheiro de API.
+      - name: Conferir a chave
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "::error::ANTHROPIC_API_KEY nao esta nos secrets DESTE repositorio."
+            echo "Settings -> Secrets and variables -> Actions -> New repository secret"
+            exit 1
+          fi
+
+      - name: Revisar o PR
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          # Resolve o merge-base pela API e clona os dois commits. Este
+          # repositorio e' publico, entao a leitura dispensaria token -- mas a
+          # API tem limite bem mais baixo sem autenticacao, e uma rodada que
+          # morre no 403 do rate limit se le como defeito do produto.
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TOP_N: ${{ inputs.top_n || '3' }}
+        run: |
+          PR="${{ inputs.pr }}"
+          if [ -z "$PR" ]; then
+            PR="${{ github.event.pull_request.html_url }}"
+          fi
+          echo "revisando $PR"
+          # `subir: true` no veredito.yml deste repo faz o proprio Veredito
+          # levantar o app (docker compose + seed) a partir do worktree do HEAD,
+          # e esperar a rota de saude. Nao ha passo de docker aqui de proposito:
+          # como o app sobe e' descricao DO PROJETO, nao do workflow -- se
+          # estivesse nos dois lugares, divergiriam.
+          python revisa_pr.py "$PR"
+
+      - name: Comentar no PR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          PR="${{ inputs.pr }}"
+          if [ -z "$PR" ]; then
+            PR="${{ github.event.pull_request.html_url }}"
+          fi
+          if [ "${{ inputs.postar }}" = "false" ]; then
+            python posta_parecer.py "$PR"
+          else
+            python posta_parecer.py "$PR" --postar
+          fi
+
+      # 🚨 Quando a rodada falha e' quando o rastro mais vale: `chamadas.json`
+      # diz quais ferramentas funcionaram, os artefatos de prova tem os exit
+      # codes dos dois lados, e o escopo foi gravado ANTES do laco caro.
+      - name: Guardar o rastro da rodada
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: veredito-rodada
+          path: saidas/rodadas/
+          retention-days: 14
+          if-no-files-found: warn
+
+      # O log do app quando algo deu errado: "o app nao respondeu /health em
+      # 90s" nao diz POR QUE, e sem isto o proximo passo seria adivinhar.
+      - name: Log do app, se a rodada falhou
+        if: failure()
+        run: docker compose ls && docker ps -a && docker compose logs --tail 200 || true
